@@ -115,6 +115,7 @@ Residual risk is assessed after the controls.
 | R1.4 | `signer.test.ts` › key file › *rejects short passphrases*, *unlocks with the right passphrase only*, *detects a key file whose public key was swapped* |
 | R1.5 | `signer.test.ts` › *supports several signers and checks the roster*, *judges revocation by the coordinator receipt time*, signer roster trust; `aggregator.test.ts` › regulatory demo set |
 | R1.6 | `signer.test.ts` › jwkThumbprint (RFC 7638), *rejects a header whose embedded key does not match its kid* |
+| R1.7 | `session.test.ts` › *records who, when (UTC + offset) and what*, *expires after the idle period, not before*, store: *records each step and keeps an idle-locked key file for re-unlocking*; `builder.test.ts` › *seals the session record*; `regulatory.test.ts` › signing-key session records in the report |
 | R2.1–R2.2 | `provenance.test.ts` › timeline (all) |
 | R2.3 | `regulatory.test.ts` › disposition audit trail in the submission |
 | R3.1–R3.4 | `provenance.test.ts` › cdm_source and software provenance (all) |

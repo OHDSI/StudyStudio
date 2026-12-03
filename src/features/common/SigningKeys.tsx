@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { KeyRound, Loader2, PenLine, Plus, Trash2 } from 'lucide-react'
+import { KeyRound, Loader2, Lock, PenLine, Plus, Trash2 } from 'lucide-react'
 import { useStudyStore } from '@/store/useStudyStore'
 import {
   MIN_PASSPHRASE_LENGTH,
@@ -31,6 +31,9 @@ export function SigningKeys({ roles, description }: { roles: SignerRole[]; descr
   const signers = useStudyStore((s) => s.signers).filter((x) => roles.includes(x.signer.signer.role))
   const addSigner = useStudyStore((s) => s.addSigner)
   const removeSigner = useStudyStore((s) => s.removeSigner)
+  const noteUnlockFailed = useStudyStore((s) => s.noteUnlockFailed)
+  const idleLockMinutes = useStudyStore((s) => s.session.idleLockMinutes)
+  const locked = useStudyStore((s) => s.lockedKeys).filter((k) => roles.includes(k.signer.role))
   const [file, setFile] = React.useState<KeyFile>()
   const [pass, setPass] = React.useState('')
   const [busy, setBusy] = React.useState(false)
@@ -43,7 +46,15 @@ export function SigningKeys({ roles, description }: { roles: SignerRole[]; descr
     setError(undefined)
     try {
       if (!roles.includes(file.signer.role)) throw new Error(`This key is for the ${file.signer.role} role; this step needs ${roles.join(' or ')}`)
-      addSigner(await unlockKeyFile(file, pass))
+      let unlocked
+      try {
+        unlocked = await unlockKeyFile(file, pass)
+      } catch (e) {
+        // Failed attempts are recorded in the session record (R1.7).
+        noteUnlockFailed(file, e instanceof Error ? e.message : String(e))
+        throw e
+      }
+      addSigner(unlocked, file)
       setFile(undefined)
       setPass('')
     } catch (e) {
@@ -57,7 +68,7 @@ export function SigningKeys({ roles, description }: { roles: SignerRole[]; descr
     <Card className="shadow-none">
       <CardHeader className="pb-2">
         <CardTitle className="text-sm"><PenLine className="size-4" /> Electronic signature</CardTitle>
-        <CardDescription className="text-xs">{description}</CardDescription>
+        <CardDescription className="text-xs">{description} Unlocked keys are locked after {idleLockMinutes} minutes without activity; unlocks, failed attempts and locks are recorded in the sealed audit report.</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3 text-xs">
         {signers.map(({ signer: s, meaning }) => (
@@ -69,6 +80,15 @@ export function SigningKeys({ roles, description }: { roles: SignerRole[]; descr
             <Badge variant="secondary">{s.signer.role === 'coordinator' ? 'signs: protocol, roster, disposition log' : `signs as: ${meaning}`}</Badge>
             <code className="text-muted-foreground" title={s.kid}>{kidFingerprint(s.kid)}</code>
             <Button size="icon" variant="ghost" className="ml-auto" onClick={() => removeSigner(s.kid)} aria-label="Lock key"><Trash2 /></Button>
+          </div>
+        ))}
+        {!file && locked.map((k) => (
+          <div key={k.kid} className="flex flex-wrap items-center gap-2 rounded-md border border-dashed p-2">
+            <Lock className="size-4 text-muted-foreground" />
+            <span className="font-medium">{k.signer.name}</span>
+            <Badge variant="outline">{k.signer.role}</Badge>
+            <span className="text-muted-foreground">Locked after {idleLockMinutes} minutes without activity</span>
+            <Button size="sm" variant="outline" className="ml-auto" onClick={() => setFile(k)}><KeyRound /> Unlock</Button>
           </div>
         ))}
         {!file ? (

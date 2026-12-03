@@ -8,6 +8,7 @@ import { sha256Hex } from '@/lib/integrity/hasher'
 import type { SiteEvidence } from '@/lib/studypack/evidence'
 import { kidFingerprint, type DetachedJws, type SignatureCheck } from '@/lib/security/signer'
 import { unaccountedSites, type DispositionEntry } from '@/lib/network/dispositionLog'
+import { summarizeSession, type SessionRecord } from '@/lib/security/session'
 import type { PlausibilityFinding } from '@/lib/network/plausibility'
 import { buildDefineXml, columnSasNames, datasetFiles, DEFAULT_ADAM_CT_VERSION, xmlEscape, type DatasetFormat, type DefineXmlVersion } from '@/lib/cdisc/defineXml'
 import { writeXpt, xptLimitIssues } from '@/lib/cdisc/xpt'
@@ -58,6 +59,8 @@ export interface ReportInput {
   /** Disposition audit trail entries (R6). */
   disposition?: readonly DispositionEntry[]
   dispositionHead?: string
+  /** The coordinator's signing-key session record (R1.7), shipped as disposition/session.json. */
+  session?: SessionRecord
   /** Site ETL lineage (WhiteRabbit ScanReport, mapping specification) of the adopted sites. */
   etl?: SiteEtl[]
   /** Protocol artefacts shipped in the submission package (C1). */
@@ -366,6 +369,8 @@ export function buildMarkdownReport(i: ReportInput): string {
     L.push(`- Manifest generated: ${s.manifest?.generatedAt ?? '—'} / CDM ${s.manifest?.cdmVersion ?? '—'}`)
     if (s.dqd) L.push(`- DQD: ${s.dqd.passed}/${s.dqd.total} checks passed (${pct(s.dqd.percentPassed)})${s.dqd.dqdVersion ? `, DQD ${s.dqd.dqdVersion}` : ''}`)
     if (s.auditReport) L.push(`- Site self-audit: ${s.auditReport.passed ? 'passed' : 'FAILED'} at ${s.auditReport.generatedAt}`)
+    const ss = summarizeSession(s.auditReport?.session)
+    if (ss) L.push(`- Signing-key session (sealed in audit_report.json): ${ss.unlocks} unlock(s), ${ss.failed} failed attempt(s), ${ss.autoLocks} automatic lock(s)`)
     if (s.exportedMinCellCount !== undefined) L.push(`- Exported with minCellCount ${s.exportedMinCellCount} (executionSettings.json)`)
     const w = sealWindow(r)
     if (w) L.push(`- Seal-time window: ${w}`)
@@ -412,6 +417,11 @@ export function buildMarkdownReport(i: ReportInput): string {
     for (const e of i.disposition)
       L.push(`| ${e.seq} | ${e.at} | ${mdCell(`${e.actor.name} (${e.actor.role})`)} | ${e.action} | ${mdCell(e.siteId ?? '—')} | ${e.to ? `${e.from ?? '—'} → ${e.to}` : '—'} | ${mdCell([e.reasonCode, e.reasonText].filter(Boolean).join(': ') || '—')} |`)
     L.push('')
+  }
+  const cs = summarizeSession(i.session)
+  if (i.session && cs) {
+    L.push('### Coordinator signing-key session', '')
+    L.push(`\`disposition/session.json\` (session ${mdCell(i.session.sessionId)}, started ${i.session.startedAt}): ${cs.unlocks} unlock(s), ${cs.failed} failed attempt(s), ${cs.autoLocks} automatic lock(s) after ${i.session.idleLockMinutes} minutes without activity. Its SHA-256 is recorded in the export entry of the disposition log, which the signed head covers.`, '')
   }
 
   L.push(...crossSiteSection(i.crossSite).md)
@@ -701,6 +711,8 @@ export async function buildRegulatoryExport(params: {
   now?: Date
   /** Define-XML stylesheet to archive next to define.xml; default the one bundled for the chosen version, if any. null = none. */
   stylesheet?: DefineStylesheet | null
+  /** The coordinator's signing-key session record (R1.7); its SHA-256 is in the export entry of the disposition log. */
+  session?: { record: SessionRecord; bytes: Uint8Array }
   /** Disposition audit trail to ship with the package (R6.4). */
   disposition?: { entries: readonly DispositionEntry[]; jsonl: string; headHash: string; head: Uint8Array; headSignature?: DetachedJws }
   /** The protocol the coordinator loaded as the reference; its pinned files are shipped under protocol/ (C1). */
@@ -870,13 +882,14 @@ export async function buildRegulatoryExport(params: {
     content.push({ path: 'disposition/disposition_head.json', bytes: d.head, role: 'evidence' })
     if (d.headSignature) content.push({ path: 'disposition/disposition_head.jws.json', bytes: enc.encode(JSON.stringify(d.headSignature, null, 2) + '\n'), role: 'evidence' })
   }
+  if (params.session) content.push({ path: 'disposition/session.json', bytes: params.session.bytes, role: 'evidence' })
   const exportedFiles = await manifestEntries(content)
   // Conformance of define.xml and the datasets, recorded in the audit report and shown in the Export Hub.
   const conformance: Conformance = {
     issues: rateIssues([...checkDefineXml(defineXml), ...checkDatasetsAgainstDefine(defineXml, datasets)]),
     expected: expectedFindings(standards.defineXml),
   }
-  const reportInput: ReportInput = { ...params, generatedAt, exportedFiles, standards, conformance, disposition: d?.entries, dispositionHead: d?.headHash, etl, protocolArtefacts, ...(chain.length ? { chain } : {}), crossSite: await crossSiteEvidence(adopted, params.config) }
+  const reportInput: ReportInput = { ...params, session: params.session?.record, generatedAt, exportedFiles, standards, conformance, disposition: d?.entries, dispositionHead: d?.headHash, etl, protocolArtefacts, ...(chain.length ? { chain } : {}), crossSite: await crossSiteEvidence(adopted, params.config) }
   const markdown = buildMarkdownReport(reportInput)
   const html = buildHtmlReport(reportInput)
   content.push({ path: 'audit_report.md', bytes: enc.encode(markdown), role: 'evidence' })

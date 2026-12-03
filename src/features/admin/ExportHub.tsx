@@ -3,6 +3,7 @@ import { Download, FileCode, FileText, Loader2, Package, Printer, ScrollText, Sh
 import { useNetworkAnalysis } from './useNetworkAnalysis'
 import { useStudyStore } from '@/store/useStudyStore'
 import { addSignature } from '@/lib/security/signer'
+import { sha256Hex } from '@/lib/integrity/hasher'
 import { datasetFiles, DEFAULT_ADAM_CT_VERSION, type DatasetFormat } from '@/lib/cdisc/defineXml'
 import { simplifiedTsFor } from '@/lib/cdisc/simplifiedTs'
 import { AGENCIES, AGENCY_LABELS, AGENCY_NOTES, type Agency } from '@/lib/cdisc/validatorProfiles'
@@ -148,8 +149,12 @@ export function ExportHub() {
       const rosterSource = rosterBytes && { bytes: rosterBytes, signatureBytes: rosterSignature ? new TextEncoder().encode(JSON.stringify(rosterSignature, null, 2) + '\n') : undefined }
       // Protocol files the coordinator does not hold are disclosed, in the package and in this (signed-head) log entry.
       const notIncluded = notIncludedPaths(await collectProtocolArtefacts({ config, protocol: protocolSource, roster: rosterSource, adopted: adopted.map((r) => r.site) }))
+      // The session record (R1.7) ships with the package; its hash goes into the signed log entry below.
+      const sessionRecord = useStudyStore.getState().session
+      const sessionBytes = new TextEncoder().encode(JSON.stringify(sessionRecord, null, 2) + '\n')
       // The export is itself an audit-trail event (EMA-CS §6.2.1), recorded before the log is packaged.
       await logExport({
+        session: { sessionId: sessionRecord.sessionId, sha256: await sha256Hex(sessionBytes), events: sessionRecord.events.length },
         standards: {
           profile,
           defineXml: defineXmlVersion,
@@ -181,6 +186,7 @@ export function ExportHub() {
           ...(withTs ? { simplifiedTs: { studyStartDate: tsStart } } : {}),
           tables: selectedKeys,
           disposition: { entries: log.entries, jsonl: log.toJsonl(), headHash: log.headHash, head, headSignature },
+          session: { record: sessionRecord, bytes: sessionBytes },
           earlierIssues,
           protocol: protocolSource,
           roster: rosterSource,

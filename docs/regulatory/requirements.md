@@ -46,9 +46,10 @@ interpretation and should be confirmed in a PMDA consultation.
 | R1.1 | Signed records show printed name, date/time, and meaning of the signature | FDA-P11 §III.E (21 CFR 11.50); JP-ERES 4.(3); EMA-CS §4.8 (date, time and time zone) | `security/signer.ts` protected header `sp:signer`, `sp:signedAt`, `sp:meaning`, `sp:statement` |
 | R1.2 | Signature is linked to the record so it cannot be excised or reused; any change visibly invalidates it | FDA-P11 §III.E (11.70); EMA-CS §4.8; JP-ERES 4.(4) | Detached JWS (ES256) over the exact bytes of `manifest.json`, which lists the SHA-256 of every file |
 | R1.3 | Signature records the time zone (or UTC) | EMA-CS §4.8; FDA-P11 Q14 | `sp:signedAt` is ISO-8601 UTC with `sp:tzOffsetMinutes` |
-| R1.4 | Two distinct identification components for non-biometric signatures | 21 CFR 11.200(a)(1); FDA-P11 §III.E (repeated signings); EMA-CS A4.12 (two-factor: something you know + something you have, e.g. a certificate) | Key file (something you have) + passphrase (something you know), both required at every signing; private key never stored unencrypted. Account lockout and inactivity logout (EMA-CS A4.12, A4.17) do not apply to a tool without accounts — documented limitation 2 |
+| R1.4 | Two distinct identification components for non-biometric signatures | 21 CFR 11.200(a)(1); FDA-P11 §III.E (repeated signings); EMA-CS A4.12 (two-factor: something you know + something you have, e.g. a certificate) | Key file (something you have) + passphrase (something you know), both required at every signing; private key never stored unencrypted. Inactivity lock and the record of unlocks and failed attempts: R1.7; no lockout after failed attempts — documented limitation 2 |
 | R1.5 | Identity verified before a signer is enrolled; record of who may sign, when added/revoked | FDA-P11 Q11, Q26; EMA-CS §5.4, A3 | `signer_roster.json` (kid, name, role, organisation, siteId, enrolledAt, verifiedBy, method, revokedAt), signed by the protocol issuer's key (`roster-approved`) and checked by the Aggregator; any edit voids that signature. Revocation is judged against the coordinator's receipt time, not the signer's clock. Verification itself is an SOP |
 | R1.6 | No method is mandated; PKI not required; the signature function should be proven during validation (EMA-CS §4.8, closed systems; FDA-P11 Q24: validation "when warranted"). The tool is a **closed system** in EMA's sense: the coordinator verifies every signer's identity before enrolling the key in the signed roster and controls who may sign, so eIDAS does not apply (EMA-CS §4.8, eIDAS art. 2.2) | FDA-P11 Q24, Q28; EMA-CS §4.8 | Standard JOSE format (RFC 7515/7518/7638) so signatures verify outside the tool; unit tests with fixed vectors |
+| R1.7 | Signing access is controlled within the session and attempts are recorded: inactivity logout; unauthorised attempts detected and reported | EMA-CS A4.12, A4.17; 21 CFR 11.300(d) | `security/session.ts`: unlocked keys are forgotten after 15 minutes without keyboard or pointer input (re-unlocking needs the passphrase); every unlock, failed attempt (with the identity the key file claims), manual lock and automatic lock is recorded with UTC time and offset. The site's record is sealed in `audit_report.json` (covered by `manifest.json` and its signatures); the coordinator's ships as `disposition/session.json`, whose SHA-256 is in the export entry of the disposition log (covered by the signed head). Reports list the counts per site. A user-interface control, not a security boundary: closing the page discards the session; workstation access rests on the OS login (SOP-8) |
 
 ### R2 — Contemporaneous: time
 
@@ -195,9 +196,13 @@ signature, sealed protocol, coordinator signature and blocking evidence) and `bu
    not changeable by users rests on SOP-3; the tool cannot verify it and only warns when a loaded file is dated
    in the device's future. The window the seal time lies in is [protocol issue time, coordinator receipt
    time], on the coordinator's device clock.
-2. Account controls (lockout after failed attempts, inactivity logout) do not exist in a single offline HTML
-   file without accounts. Signing requires the key file (something you have) and the passphrase (something you
-   know) every time, which is two-factor in EMA's definition (EMA-CS A4.12).
+2. There are no accounts in a single offline HTML file. Unlocked keys are locked after 15 minutes of
+   inactivity and unlocks and failed attempts are recorded in the sealed audit report (R1.7), but the session
+   ends when the page is closed, and there is no lockout after failed attempts: anyone holding a copy of the
+   key file can try passphrases outside the tool, so a lockout in the page would not stop them. The protection
+   against guessing is the key derivation (PBKDF2-SHA-256, 600,000 iterations) and the passphrase length;
+   a lost key file is revoked in the roster (SOP-2). Signing requires the key file (something you have) and
+   the passphrase (something you know) every time, which is two-factor in EMA's definition (EMA-CS A4.12).
 3. The disposition audit trail is a file, not stored within a system (EMA-CS §6.2.1 expects the latter).
    Its hash chain detects alteration and truncation only when its signed head is retained outside the
    tool (e.g. in the TMF). The coordinator could start a new log; the head exported with each package

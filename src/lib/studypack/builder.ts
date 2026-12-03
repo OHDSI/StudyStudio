@@ -12,6 +12,7 @@ import type { ProvenanceReport } from '@/lib/provenance/cdmSource'
 import type { Timeline } from '@/lib/provenance/timeline'
 import { deviceNow } from '@/lib/provenance/timeline'
 import { addSignature, type DetachedJws, type SignatureMeaning, type UnlockedSigner } from '@/lib/security/signer'
+import type { SessionRecord } from '@/lib/security/session'
 import { judgeEvidence, type SiteEvidence } from './evidence'
 import { GENERATED_PATHS } from './slots'
 import { redactRunRecord, RUN_RECORD_PACK_PATH, type RunRecordReport } from '@/lib/strategus/runRecord'
@@ -77,6 +78,8 @@ export interface BuildPackParams {
   evidence?: SiteEvidence
   /** Each unlocked key signs manifest.json with the given meaning. */
   signers?: { signer: UnlockedSigner; meaning: SignatureMeaning }[]
+  /** Signing-key session record up to the seal (R1.7). */
+  session?: SessionRecord
 }
 
 export interface ModificationRecord extends FileModification {
@@ -113,6 +116,8 @@ export interface SiteAuditReportSections {
   timeline?: Timeline
   runRecord?: Omit<RunRecordReport, 'inputs'> & { inputs: { key: string; path: string; status: string }[] }
   signers?: { kid: string; name: string; organization: string; role: string; meaning: SignatureMeaning }[]
+  /** Unlocks, failed unlock attempts and locks of signing keys in the session that sealed the pack (R1.7). */
+  session?: SessionRecord
 }
 
 /** Kept at the site, never sent: lets the site prove later which originals it held (R5.4). */
@@ -380,6 +385,7 @@ export async function buildStudyPack(params: BuildPackParams): Promise<BuiltPack
     modifications,
     ...(p.evidence ? await evidenceSections(p.evidence) : {}),
     signers: (p.signers ?? []).map(({ signer: s, meaning }) => ({ kid: s.kid, name: s.signer.name, organization: s.signer.organization, role: s.signer.role, meaning })),
+    ...(p.session ? { session: p.session } : {}),
   }
   const auditReport = buildAuditReport(p, generatedAt, sections)
 

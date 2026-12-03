@@ -82,6 +82,8 @@ export function PackagePanel() {
         // An R script study has no Strategus evidence (DQD, log, run record) to seal.
         evidence: isRScriptStudy(config) ? undefined : evaluateEvidence({ config, files: siteFiles({ slots, results }), hashes: siteHashes({ slots, results }), sealedAt: now.toISOString(), clockDiscrepancy }),
         signers,
+        // Unlocks, failed attempts and locks up to the seal (R1.7).
+        session: useStudyStore.getState().session,
         studyId: config.studyId,
         studyTitle: config.studyTitle,
         siteId: siteId.trim(),

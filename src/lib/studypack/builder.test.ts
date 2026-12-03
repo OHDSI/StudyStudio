@@ -3,6 +3,7 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { auditCsvText } from '@/lib/audit/cellAuditor'
 import { createKeyFile, unlockKeyFile } from '@/lib/security/signer'
+import { newSession, sessionEvent } from '@/lib/security/session'
 import type { StudyConfig } from '@/types/studypack'
 import { BUILD_ID, buildStudyPack, SealRefused, sealRefusals, type BuildPackParams } from './builder'
 import { evaluateEvidence } from './evidence'
@@ -61,5 +62,15 @@ describe('manifest.json tool entry (R3.3)', () => {
     // vite.config.ts defines the build id from the git commit; outside a git checkout it is omitted.
     if (BUILD_ID) expect(manifest.tool?.buildId).toBe(BUILD_ID)
     else expect(manifest.tool).not.toHaveProperty('buildId')
+  })
+})
+
+describe('session record in audit_report.json (R1.7)', () => {
+  it('seals the session record, so manifest.json and its signatures cover it', async () => {
+    const key = { kid: 'k1', signer: { name: 'Op', organization: 'A', role: 'operator' as const } }
+    const session = { ...newSession(), events: [sessionEvent('unlock-failed', key, 'Wrong passphrase or corrupted key file'), sessionEvent('unlock', key)] }
+    const { auditReport } = await buildStudyPack({ ...base, session })
+    expect(auditReport.session).toEqual(session)
+    expect((await buildStudyPack(base)).auditReport).not.toHaveProperty('session')
   })
 })

@@ -6,6 +6,7 @@ import { XMLValidator } from 'fast-xml-parser'
 import { crossCheckSites, loadStudyPack, siteVerdict, type LoadedSitePack } from '@/lib/network/aggregator'
 import { buildHtmlReport, buildMarkdownReport, buildRegulatoryExport, listResultTables } from './regulatory'
 import type { StudyConfig } from '@/types/studypack'
+import { newSession, sessionEvent } from '@/lib/security/session'
 
 const samples = path.resolve(__dirname, '../../../samples')
 
@@ -350,5 +351,23 @@ describe('plausibility findings in the audit report', () => {
     expect(md).toContain('never exclude a site by themselves')
     const html = buildHtmlReport(input)
     expect(html).toContain('Review: 1 result table(s) have the same counts as &lt;Site_X&gt;')
+  })
+})
+
+describe('signing-key session records in the report (R1.7)', () => {
+  it('summarises each site’s sealed session and ships the coordinator’s session.json', async () => {
+    const config = JSON.parse(readFileSync(path.join(samples, 'standard/protocol/study_config.json'), 'utf8')) as StudyConfig
+    const dir = path.join(samples, 'standard/packs')
+    const sites = await Promise.all(readdirSync(dir).map((f) => loadStudyPack(f, readFileSync(path.join(dir, f)))))
+    const cross = crossCheckSites(sites, config.expectedHashes, config.protectedSections, Object.keys(config.expectedHashes))
+    const key = { kid: 'k', signer: { name: 'N', organization: 'O', role: 'operator' as const } }
+    const sealed = { ...newSession(), events: [sessionEvent('unlock-failed', key), sessionEvent('unlock', key)] }
+    const rows = sites.map((s, i) => ({ site: i === 0 && s.auditReport ? { ...s, auditReport: { ...s.auditReport, session: sealed } } : s, verdict: siteVerdict(s, cross, config.studyId, sites), adopted: true }))
+    const record = { ...newSession(), events: [sessionEvent('unlock', { ...key, signer: { ...key.signer, role: 'coordinator' as const } })] }
+    const bytes = new TextEncoder().encode(JSON.stringify(record))
+    const out = await buildRegulatoryExport({ studyId: config.studyId, studyTitle: config.studyTitle, config, cross, rows, session: { record, bytes } })
+    expect(out.markdown).toContain('Signing-key session (sealed in audit_report.json): 1 unlock(s), 1 failed attempt(s), 0 automatic lock(s)')
+    expect(out.markdown).toContain('### Coordinator signing-key session')
+    expect(out.manifest.files.map((f) => f.path)).toContain('disposition/session.json')
   })
 })

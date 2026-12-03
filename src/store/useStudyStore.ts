@@ -14,7 +14,8 @@ import { auditResultFiles, collectRdms, auditOptionsFor, type ResultFile } from 
 import { loadStudyPack, type LoadedSitePack } from '@/lib/network/aggregator'
 import { DEFAULT_REASON_CODES, DispositionError, DispositionLog, unaccountedSites, type Actor } from '@/lib/network/dispositionLog'
 import { clockDiscrepancy, type ClockDiscrepancy } from '@/lib/provenance/deviceClock'
-import { addSignature, protocolIssuerKids, rosterBytes, verifyRoster, type DetachedJws, type RosterStatus, type SignatureCheck, type SignatureMeaning, type SignerRoster, type UnlockedSigner } from '@/lib/security/signer'
+import { newSession, sessionEvent, type SessionRecord } from '@/lib/security/session'
+import { addSignature, protocolIssuerKids, rosterBytes, verifyRoster, type DetachedJws, type KeyFile, type RosterStatus, type SignatureCheck, type SignatureMeaning, type SignerRoster, type UnlockedSigner } from '@/lib/security/signer'
 import type { RoleMode, StudyConfig } from '@/types/studypack'
 import type { RunRecordHashes } from '@/lib/strategus/runRecord'
 
@@ -55,6 +56,8 @@ export interface ReceivedProtocol {
 export interface ActiveSigner {
   signer: UnlockedSigner
   meaning: SignatureMeaning
+  /** The (still encrypted) key file it was unlocked from, kept so a locked key needs only the passphrase. */
+  file?: KeyFile
 }
 
 interface StudyState {
@@ -67,6 +70,10 @@ interface StudyState {
   busy: Partial<Record<SlotId | 'results', boolean>>
   /** Signing keys unlocked in this session (site: operator / PI; admin: coordinator). */
   signers: ActiveSigner[]
+  /** Key files locked after inactivity: re-entering the passphrase unlocks them again. */
+  lockedKeys: KeyFile[]
+  /** Unlocks, failed attempts and locks in this page session (R1.7). */
+  session: SessionRecord
 
   // admin workspace
   repo?: StudyRepo
@@ -96,8 +103,12 @@ interface StudyState {
   remediate: (slotId: SlotId) => Promise<void>
   remediateAll: () => Promise<void>
   resetSite: () => void
-  addSigner: (s: UnlockedSigner) => void
+  addSigner: (s: UnlockedSigner, file?: KeyFile) => void
   removeSigner: (kid: string) => void
+  /** A passphrase was rejected for this key file. */
+  noteUnlockFailed: (file: KeyFile, error: string) => void
+  /** Forget every unlocked key after inactivity; their key files stay listed for re-unlocking. */
+  lockIdle: () => void
 
   setRepo: (r?: StudyRepo) => void
   setIssued: (p?: IssuedProtocol) => void
@@ -227,6 +238,8 @@ export const useStudyStore = create<StudyState>((set, get) => {
     slots: {},
     busy: {},
     signers: [],
+    lockedKeys: [],
+    session: newSession(),
     sites: [],
     earlierIssues: [],
     log: new DispositionLog(),
@@ -364,8 +377,32 @@ export const useStudyStore = create<StudyState>((set, get) => {
 
     resetSite: () => set({ slots: {}, results: undefined }),
 
-    addSigner: (signer) => set((s) => ({ signers: [...s.signers.filter((x) => x.signer.kid !== signer.kid), { signer, meaning: meaningFor(signer) }] })),
-    removeSigner: (kid) => set((s) => ({ signers: s.signers.filter((x) => x.signer.kid !== kid) })),
+    addSigner: (signer, file) =>
+      set((s) => ({
+        signers: [...s.signers.filter((x) => x.signer.kid !== signer.kid), { signer, meaning: meaningFor(signer), file }],
+        lockedKeys: s.lockedKeys.filter((k) => k.kid !== signer.kid),
+        session: { ...s.session, events: [...s.session.events, sessionEvent('unlock', signer)] },
+      })),
+    removeSigner: (kid) =>
+      set((s) => {
+        const gone = s.signers.find((x) => x.signer.kid === kid)
+        return {
+          signers: s.signers.filter((x) => x.signer.kid !== kid),
+          lockedKeys: s.lockedKeys.filter((k) => k.kid !== kid),
+          ...(gone ? { session: { ...s.session, events: [...s.session.events, sessionEvent('lock', gone.signer, 'locked by the user')] } } : {}),
+        }
+      }),
+    noteUnlockFailed: (file, error) => set((s) => ({ session: { ...s.session, events: [...s.session.events, sessionEvent('unlock-failed', file, error)] } })),
+    lockIdle: () =>
+      set((s) => {
+        if (!s.signers.length) return {}
+        const detail = `no keyboard or pointer input for ${s.session.idleLockMinutes} minutes`
+        return {
+          signers: [],
+          lockedKeys: [...s.lockedKeys, ...s.signers.flatMap((x) => (x.file && !s.lockedKeys.some((k) => k.kid === x.file!.kid) ? [x.file] : []))],
+          session: { ...s.session, events: [...s.session.events, ...s.signers.map((x) => sessionEvent('auto-lock', x.signer, detail))] },
+        }
+      }),
 
     setRepo: (repo) => set({ repo, issued: undefined }),
     setIssued: (issued) => set({ issued }),

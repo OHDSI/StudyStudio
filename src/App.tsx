@@ -5,6 +5,7 @@ import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
 import { SiteWorkspace } from '@/features/site/SiteWorkspace'
 import { AdminWorkspace } from '@/features/admin/AdminWorkspace'
+import { useIdleLock } from '@/features/common/useIdleLock'
 import type { RoleMode } from '@/types/studypack'
 
 function ModeToggle() {
@@ -37,6 +38,7 @@ export default function App() {
   const siteId = useStudyStore((s) => s.siteId)
   const setSiteId = useStudyStore((s) => s.setSiteId)
   const studyId = useStudyStore((s) => s.config?.studyId)
+  useIdleLock()
 
   return (
     <div className="min-h-screen">

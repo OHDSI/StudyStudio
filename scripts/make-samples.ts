@@ -49,6 +49,7 @@ import {
   type SignerRoster,
   type UnlockedSigner,
 } from '../src/lib/security/signer'
+import { IDLE_LOCK_MINUTES, type SessionEvent, type SessionEventKind, type SessionRecord } from '../src/lib/security/session'
 import type { IssuedProtocol } from '../src/lib/strategus/protocol'
 import { SLOT_BY_ID, type SlotId } from '../src/lib/studypack/slots'
 
@@ -522,6 +523,7 @@ async function main() {
   interface PackOptions {
     protocol?: IssuedProtocol
     signers?: { signer: UnlockedSigner; meaning: SignatureMeaning }[]
+    session?: SessionRecord
   }
   const makePack = async (siteId: string, scale: number, execute = inputsFor(siteId), opts: PackOptions = {}) => {
     const proto = opts.protocol ?? protocol
@@ -577,6 +579,7 @@ async function main() {
       protocolBytes: proto.configBytes,
       protocolSignatureBytes: proto.signature ? enc.encode(JSON.stringify(proto.signature, null, 2) + '\n') : undefined,
       signers: opts.signers,
+      session: opts.session,
       evidence: evaluateEvidence({
         config: proto.config,
         files: Object.fromEntries(files.map((f) => [f.path, f.bytes])),
@@ -667,11 +670,38 @@ async function main() {
   out('regulatory/roster/signer_roster.jws.json', JSON.stringify(await addSignature(undefined, rb, coord, 'roster-approved', new Date('2026-10-26T00:00:00Z')), null, 2) + '\n')
 
   const sealedBy = (...s: UnlockedSigner[]) => s.map((signer) => ({ signer, meaning: (signer.signer.role === 'site-pi' ? 'approved-for-release' : 'sealed') as SignatureMeaning }))
+  // Signing-key session up to the seal (R1.7), sealed in each pack's audit_report.json. Fixed ids, times and
+  // offset (JST) so the record does not depend on the machine running the generator. Packs are sealed at now + 2 days.
+  const session = (n: number, events: [minutes: number, kind: SessionEventKind, key: UnlockedSigner, detail?: string][]): SessionRecord => {
+    const at = (m: number) => new Date(now.getTime() + 2 * 24 * 3600 * 1000 - m * 60_000).toISOString()
+    return {
+      format: 'studystudio-session/1',
+      sessionId: `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`,
+      startedAt: at(Math.max(...events.map((e) => e[0])) + 2),
+      idleLockMinutes: IDLE_LOCK_MINUTES,
+      timeSource: 'device-clock',
+      events: events.map(([m, event, key, detail]): SessionEvent => ({
+        at: at(m),
+        tzOffsetMinutes: 540,
+        event,
+        kid: key.kid,
+        signer: { name: key.signer.name, organization: key.signer.organization, role: key.signer.role },
+        ...(detail ? { detail } : {}),
+      })),
+    }
+  }
+  const idle = `no keyboard or pointer input for ${IDLE_LOCK_MINUTES} minutes`
   const regPacks = [
-    await makePack('Site_A', 1, undefined, { protocol: regProtocol, signers: sealedBy(opA, piA) }),
-    await makePack('Site_B', 0.7, undefined, { protocol: regProtocol, signers: sealedBy(opB) }),
-    await makePack('Site_C', 1.3, undefined, { protocol: regProtocol, signers: sealedBy(opC) }),
-    await makePack('Site_D', 0.9, undefined, { protocol: regProtocol, signers: sealedBy(opD) }),
+    // Operator and site PI each unlock their own key on the same workstation.
+    await makePack('Site_A', 1, undefined, { protocol: regProtocol, signers: sealedBy(opA, piA), session: session(1, [[12, 'unlock', opA], [3, 'unlock', piA]]) }),
+    // A mistyped passphrase, then the key locks itself while the operator is away and is unlocked again.
+    await makePack('Site_B', 0.7, undefined, {
+      protocol: regProtocol,
+      signers: sealedBy(opB),
+      session: session(2, [[58, 'unlock-failed', opB, 'Wrong passphrase or corrupted key file'], [57, 'unlock', opB], [20, 'auto-lock', opB, idle], [4, 'unlock', opB]]),
+    }),
+    await makePack('Site_C', 1.3, undefined, { protocol: regProtocol, signers: sealedBy(opC), session: session(3, [[5, 'unlock', opC]]) }),
+    await makePack('Site_D', 0.9, undefined, { protocol: regProtocol, signers: sealedBy(opD), session: session(4, [[6, 'unlock', opD]]) }),
   ]
   for (const p of regPacks) out(`regulatory/packs/${p.name}`, p.bytes)
 

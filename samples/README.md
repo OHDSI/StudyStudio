@@ -49,3 +49,7 @@ Each `site-inputs/<scenario>/` holds the same seven files: the results ZIP, `exe
 
 To sign a regulatory pack, unlock `regulatory/keys/site_a_operator.key.json`. The coordinator verifies signatures
 against the roster and needs no key for that.
+
+Each regulatory pack seals a synthetic signing-key session record (R1.7) in `audit_report.json`: Site_A's
+operator and PI each unlock once; Site_B has one failed passphrase, an automatic lock after 15 idle minutes and a
+second unlock; Site_C and Site_D unlock once. The coordinator's regulatory export lists these counts per site.

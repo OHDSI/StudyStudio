@@ -77,8 +77,19 @@ To see the safety lock, drop `samples/site-inputs/small-cells/` instead of `clea
 
 ### 4. Regulatory walkthrough (`samples/regulatory/`)
 The same study issued with **regulatory** assurance. All demo keys use the passphrase `demo-passphrase-not-secret` (demo only — never reuse these keys).
-1. **Site Mode:** drop `regulatory/protocol/ACEI_ANGIO_2026_protocol.zip`; the coordinator signature is verified. Drop `samples/site-inputs/clean/` as above, then unlock `regulatory/keys/site_a_operator.key.json` in **Electronic signature** and download the signed StudyPack.
-2. **Admin Mode → Multi-Site Aggregator:** drop `regulatory/protocol/ACEI_ANGIO_2026_protocol.zip` as the reference, then `regulatory/roster/signer_roster.json` together with `signer_roster.jws.json` (signed by the protocol issuer), enter your name, and drop the four packs in `regulatory/packs/`:
+The protocol, roster and packs are already issued, so the Protocol Issuer is not needed. The two parts below are independent: try either on its own.
+
+1. **Site Mode** (sign a pack as a site):
+   1. Enter `Site_A` as the Site ID.
+   2. Step 1: drop `regulatory/protocol/ACEI_ANGIO_2026_protocol.zip`; it shows *Issued and signed by Carol Coordinator*.
+   3. Step 2: drop the files of `samples/site-inputs/clean/` together, then click **One-click auto-masking**.
+   4. **Electronic signature:** drop `regulatory/keys/site_a_operator.key.json` and unlock it. Until then the download says *Regulatory studies must be signed*. Optionally unlock `regulatory/keys/site_a_pi.key.json` too, for the site PI's approval.
+   5. **Download StudyPack**.
+2. **Admin Mode → Multi-Site Aggregator** (receive four sites as the coordinator), in this order:
+   1. Drop `regulatory/protocol/ACEI_ANGIO_2026_protocol.zip` on **Drop study_config.json** as the reference.
+   2. Drop `regulatory/roster/signer_roster.json` **and** `signer_roster.jws.json` together on **Drop \*.enrollment.json** (the roster signed by the protocol issuer). The cards in `regulatory/enrollment/` are only needed to build a roster from scratch: drop each card, **Enroll**, then **Sign roster** with the coordinator key.
+   3. Enter your name and **Confirm identity**. Packs dropped before this are refused (*identify yourself above first*).
+   4. Drop the four packs in `regulatory/packs/`:
 
    | Pack | Result | Why |
    |---|---|---|
@@ -87,9 +98,13 @@ The same study issued with **regulatory** assurance. All demo keys use the passp
    | Site_C | ❌ exclude | signed with a key that is not in the roster |
    | Site_D | ❌ exclude | signed with a key that was revoked before the pack was received (`INTEGRITY`) |
 
-3. Record the recommendations, lock, and export. In a regulatory study the export stays disabled until the dispositions are locked.
+   5. Optionally unlock `regulatory/keys/coordinator.key.json` under **Electronic signature** to sign the disposition log at export.
+   6. **Record recommendations for undecided sites**, tick the attestation and **Lock 4 site disposition(s)**.
+   7. **Export Hub → Generate submission package**. In a regulatory study the export stays disabled until the dispositions are locked.
 
-To see the data-quality gate stop a site, drop `samples/site-inputs/dqd-failure/` instead of `clean/` in step 1 (only its `dqd_results.json` differs): a required field fails on a table the study uses, and the StudyPack cannot be sealed.
+A pack you sign yourself in part 1 can be dropped in part 2 as well, but only the demo keys are in the sample roster: a pack signed with a key you created is excluded.
+
+To see the data-quality gate stop a site, drop `samples/site-inputs/dqd-failure/` instead of `clean/` in part 1, step 3 (only its `dqd_results.json` differs): a required field fails on a table the study uses, and the StudyPack cannot be sealed.
 
 These gates are enforced by the library (`sealRefusals`, `buildRegulatoryExport`), not only by disabled buttons, so no code path in this tool produces a pack or submission that breaks them. A ZIP assembled by hand is caught by the coordinator's verification, not by these gates.
 
@@ -254,7 +269,7 @@ Every push to `main` runs the tests, builds `dist/` and deploys it to GitHub Pag
 | `site-inputs/dqd-failure/` | The same set with a structural DQD failure (blocks a regulatory pack) |
 | `site-inputs/expanded/` | The clean and small-cells results as expanded results folders, for **Choose results folder…** |
 | `standard/protocol/`, `standard/packs/` | Standard assurance: issued protocol, and four StudyPacks (Site_A and Site_B clean, Site_C tampered, Site_D with edited protected code) |
-| `regulatory/protocol/`, `regulatory/roster/`, `regulatory/packs/`, `regulatory/keys/` | Regulatory assurance: signed protocol, signed signer roster, four signed packs, demo keys (passphrase `demo-passphrase-not-secret`) |
+| `regulatory/protocol/`, `regulatory/roster/`, `regulatory/packs/`, `regulatory/keys/`, `regulatory/enrollment/` | Regulatory assurance: signed protocol, signed signer roster, four signed packs, demo key files (passphrase `demo-passphrase-not-secret`) and their enrollment cards |
 | `r-script/` | An R script study: `study-repo/CodeToRun.R`, its protocol, a site's result CSV, and four packs (Site_A and Site_B clean, Site_C with an edited query, Site_D tampered). `npm run samples -- r-script` regenerates only this set |
 | `_source/` | Inputs of `npm run samples`: ATLAS cohort definitions, templates, site ETL files |
 

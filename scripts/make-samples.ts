@@ -13,7 +13,8 @@
  *                                         Site_A, Site_B clean (different INPUTS blocks — still a protocol match),
  *                                         Site_C tampered after sealing, Site_D edited code below the protected marker
  *   samples/regulatory/                   the same study with regulatory assurance: signed protocol, demo keys,
- *                                         signed signer roster, four signed packs
+ *                                         signed signer roster, four signed packs; keys/ holds the private key files,
+ *                                         enrollment/ the public enrollment cards
  *   samples/r-script/                     an R script study (no Strategus): protocol issued from study-repo/CodeToRun.R,
  *                                         a site's result CSV, and four packs (Site_A, Site_B clean, Site_C edited
  *                                         query, Site_D tampered). `npm run samples -- r-script` regenerates only this set
@@ -618,8 +619,9 @@ async function main() {
     if (!kf) {
       kf = await createKeyFile(signer, DEMO_PASSPHRASE, { now: new Date('2026-10-20T00:00:00Z') })
       out(`regulatory/keys/${file}.key.json`, JSON.stringify(kf, null, 2) + '\n')
-      out(`regulatory/keys/${file}.enrollment.json`, JSON.stringify(enrollmentCard(kf), null, 2) + '\n')
     }
+    // Public cards in their own folder, so the private key files are not mixed with what the coordinator enrolls.
+    out(`regulatory/enrollment/${file}.enrollment.json`, JSON.stringify(enrollmentCard(kf), null, 2) + '\n')
     return unlockKeyFile(kf, DEMO_PASSPHRASE)
   }
   const coord = await demoKey('coordinator', { name: 'Carol Coordinator', organization: 'OHDSI Demo Network', role: 'coordinator' })

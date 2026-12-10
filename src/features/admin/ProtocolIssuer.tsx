@@ -37,6 +37,9 @@ export function ProtocolIssuer() {
   const [error, setError] = React.useState<string>()
   const [preview, setPreview] = React.useState<string>(PROTOCOL_PATHS.executeAnalyses)
   const [plan, setPlan] = React.useState<PlanInput>(EMPTY_PLAN)
+  // Update from the latest state: the repository is read asynchronously and fills the Study ID, so a handler holding
+  // the meta of an earlier render must not write it back.
+  const patchMeta = (patch: Partial<typeof meta>) => setMeta((m) => ({ ...m, ...patch }))
   // Dropping the previous issue proposes its number + 1 (editable before signing).
   const previousNumber = plan.amends?.previous.issueNumber
   React.useEffect(() => {
@@ -85,7 +88,8 @@ export function ProtocolIssuer() {
     setMarkerChoice(undefined)
     setRepo(next)
     if (next.kind === 'R script') setMeta((m) => ({ ...m, assurance: 'standard' }))
-    if (next.studyName && !meta.studyId) setMeta((m) => ({ ...m, studyId: next.studyName!, studyTitle: m.studyTitle || next.studyName! }))
+    const studyName = next.studyName
+    if (studyName) setMeta((m) => (m.studyId ? m : { ...m, studyId: studyName, studyTitle: m.studyTitle || studyName }))
   }
 
   const issue = async () => {
@@ -215,39 +219,39 @@ export function ProtocolIssuer() {
             <CardTitle>3. Study metadata</CardTitle>
           </CardHeader>
           <CardContent className="grid gap-3 md:grid-cols-3">
-            <Field label="Study ID *"><Input value={meta.studyId} onChange={(e) => setMeta({ ...meta, studyId: e.target.value })} placeholder="from config.yml studyName" /></Field>
-            <Field label="Study title" className="md:col-span-2"><Input value={meta.studyTitle} onChange={(e) => setMeta({ ...meta, studyTitle: e.target.value })} /></Field>
-            <Field label="Principal investigator"><Input value={meta.principalInvestigator} onChange={(e) => setMeta({ ...meta, principalInvestigator: e.target.value })} /></Field>
-            <Field label="Sponsor"><Input value={meta.sponsor} onChange={(e) => setMeta({ ...meta, sponsor: e.target.value })} /></Field>
+            <Field label="Study ID *"><Input value={meta.studyId} onChange={(e) => patchMeta({ studyId: e.target.value })} placeholder="from config.yml studyName" /></Field>
+            <Field label="Study title" className="md:col-span-2"><Input value={meta.studyTitle} onChange={(e) => patchMeta({ studyTitle: e.target.value })} /></Field>
+            <Field label="Principal investigator"><Input value={meta.principalInvestigator} onChange={(e) => patchMeta({ principalInvestigator: e.target.value })} /></Field>
+            <Field label="Sponsor"><Input value={meta.sponsor} onChange={(e) => patchMeta({ sponsor: e.target.value })} /></Field>
             <div className="grid grid-cols-2 gap-3">
-              <Field label="CDM Version"><Input value={meta.cdmVersion} onChange={(e) => setMeta({ ...meta, cdmVersion: e.target.value })} /></Field>
-              <Field label="Min cell count"><Input type="number" min={1} value={meta.minCellCount} onChange={(e) => setMeta({ ...meta, minCellCount: num(e.target.value, 5) })} /></Field>
+              <Field label="CDM Version"><Input value={meta.cdmVersion} onChange={(e) => patchMeta({ cdmVersion: e.target.value })} /></Field>
+              <Field label="Min cell count"><Input type="number" min={1} value={meta.minCellCount} onChange={(e) => patchMeta({ minCellCount: num(e.target.value, 5) })} /></Field>
             </div>
-            <Field label="Description" className="md:col-span-3"><Textarea value={meta.description} onChange={(e) => setMeta({ ...meta, description: e.target.value })} /></Field>
+            <Field label="Description" className="md:col-span-3"><Textarea value={meta.description} onChange={(e) => patchMeta({ description: e.target.value })} /></Field>
             <Field label="Assurance level">
-              <Select value={meta.assurance} onChange={(e) => setMeta({ ...meta, assurance: e.target.value as AssuranceLevel })}>
+              <Select value={meta.assurance} onChange={(e) => patchMeta({ assurance: e.target.value as AssuranceLevel })}>
                 <option value="standard">Standard (academic network study)</option>
                 <option value="regulatory" disabled={rScript}>Regulatory (pre-specified gates, signatures, run record){rScript ? ' — Strategus studies only' : ''}</option>
               </Select>
             </Field>
             {meta.assurance === 'regulatory' && (
               <Field label="Use-case profile" className="md:col-span-3">
-                <Select value={meta.profile} onChange={(e) => setMeta({ ...meta, profile: e.target.value })}>
+                <Select value={meta.profile} onChange={(e) => patchMeta({ profile: e.target.value })}>
                   {KNOWN_PROFILES.map((p) => <option key={p} value={p}>{PROFILES[p].label}</option>)}
                 </Select>
                 <span className="text-[11px] text-muted-foreground">{PROFILE_NOTE} Requirements in force: {PROFILES[meta.profile as ProtocolProfile].requirements.join('; ')}.</span>
               </Field>
             )}
             <Field label="Issue number (optional)">
-              <Input inputMode="numeric" value={meta.issueNumber} placeholder="1 for the first issue" onChange={(e) => setMeta({ ...meta, issueNumber: e.target.value })} />
+              <Input inputMode="numeric" value={meta.issueNumber} placeholder="1 for the first issue" onChange={(e) => patchMeta({ issueNumber: e.target.value })} />
             </Field>
             <Field label="Required vocabulary version (optional)" className="md:col-span-2">
-              <Input value={meta.vocabularyVersion} onChange={(e) => setMeta({ ...meta, vocabularyVersion: e.target.value })} placeholder="e.g. v5.0 30-AUG-26 — sites on another vocabulary are flagged" />
+              <Input value={meta.vocabularyVersion} onChange={(e) => patchMeta({ vocabularyVersion: e.target.value })} placeholder="e.g. v5.0 30-AUG-26 — sites on another vocabulary are flagged" />
             </Field>
             <Field label={`Participating sites${meta.assurance === 'regulatory' ? ' (required for regulatory assurance)' : ' (optional)'}`} className="md:col-span-3">
               <Textarea
                 value={meta.sites}
-                onChange={(e) => setMeta({ ...meta, sites: e.target.value })}
+                onChange={(e) => patchMeta({ sites: e.target.value })}
                 placeholder={'One site per line: site ID, role, CDM source name, source release date (YYYY-MM-DD)\nSite_A, treated, Site A EHR, 2026-09-30\nSite_B'}
               />
               <span className="text-[11px] text-muted-foreground">Signed with the protocol. Each pack is compared with its line (CDM source name and source release date when given), and in a regulatory study every listed site needs a decision or a “not received” entry before the dispositions are locked. Sites enter nothing new.</span>
